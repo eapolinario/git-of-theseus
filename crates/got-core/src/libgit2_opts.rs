@@ -1,20 +1,25 @@
-//! Tuning of libgit2's global object cache.
+//! Process-global `libgit2` performance tuning options.
 //!
-//! libgit2 caches parsed commits/trees/tags up to 4 KiB by default, but its
-//! blob cache limit is **0**, meaning blobs are never cached: every
-//! historical blob touched during `blame` gets re-read from the odb and
-//! re-inflated, even when the same blob is revisited across sampled
-//! commits. Raising the per-blob size eligible for caching lets libgit2
-//! reuse already-inflated blobs (bounded by the existing global
-//! `GIT_OPT_SET_CACHE_MAX_SIZE`, 256 MiB by default), which measurably
-//! speeds up blame-heavy workloads.
+//! `libgit2` exposes several process-wide settings (object-cache sizing,
+//! strict SHA-1 verification on object reads) that are not safe to mutate
+//! concurrently with active `libgit2` operations on worker threads. Helpers
+//! in this module centralize those global knobs so callers can configure
+//! them before spawning analysis worker threads:
 //!
-//! `git2` has no safe wrapper for `GIT_OPT_SET_CACHE_OBJECT_LIMIT`, so this
-//! calls into `libgit2-sys` directly (pinned to the exact version `git2`
-//! uses, see the workspace `Cargo.toml`).
+//! - [`configure_blob_object_cache`]: `libgit2` caches parsed
+//!   commits/trees/tags up to 4 KiB by default, but its blob cache limit is
+//!   **0**, meaning blobs are never cached and every historical blob touched
+//!   during `blame` gets re-read from the odb and re-inflated. Raising the
+//!   per-blob size eligible for caching lets `libgit2` reuse already-inflated
+//!   blobs (bounded by `GIT_OPT_SET_CACHE_MAX_SIZE`, 256 MiB by default).
+//!   `git2` has no safe wrapper for `GIT_OPT_SET_CACHE_OBJECT_LIMIT`, so this
+//!   calls into `libgit2-sys` directly (pinned to the exact version `git2`
+//!   uses, see the workspace `Cargo.toml`).
+//! - [`set_strict_hash_verification`]: toggles `libgit2`'s SHA-1 verification
+//!   on object reads via `git2::opts::strict_hash_verification`.
 
 use std::os::raw::c_int;
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 
 /// Blob size (in bytes) up to which libgit2 will keep a parsed blob in its
 /// global object cache. Chosen to cover the vast majority of source files
@@ -61,6 +66,34 @@ fn set_cache_object_limit(limit: usize) -> c_int {
             libgit2_sys::GIT_OBJECT_BLOB as c_int,
             limit,
         )
+    }
+}
+
+/// Currently applied value of `libgit2`'s strict hash verification setting,
+/// which is global, process-wide state. The mutex serializes the setter and
+/// lets every top-level invocation restore the value it asks for.
+static STRICT_HASH_VERIFICATION: Mutex<bool> = Mutex::new(true);
+
+/// Enables or disables `libgit2`'s SHA-1 verification of object contents on
+/// every read.
+///
+/// Disabling verification measurably speeds up `blame_file()` on uncached
+/// object reads at the cost of no longer detecting object corruption on
+/// read, so it should only be used on repositories whose integrity is
+/// trusted. Verification is on by default.
+///
+/// This is global, process-wide `libgit2` state, not per-repository or
+/// per-thread, so call it from a top-level invocation before any analysis
+/// starts, and never from inside a worker thread. Callers that disable
+/// verification for one analysis should call this again with `true`
+/// afterwards so the choice does not leak into later analyses.
+pub fn set_strict_hash_verification(enabled: bool) {
+    let mut current = STRICT_HASH_VERIFICATION
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *current != enabled {
+        git2::opts::strict_hash_verification(enabled);
+        *current = enabled;
     }
 }
 

@@ -23,3 +23,4 @@ pub use analyze::{
     analyze, analyze_in_memory, analyze_many, merge_results, write_outputs, AnalyzeOptions,
     AnalyzeResult, SurvivalSeries, TimingStats, DEFAULT_INTERVAL_SECS,
 };
+pub use libgit2_opts::set_strict_hash_verification;
