@@ -1,6 +1,7 @@
 //! Smoke tests for `stack_plot`.
 
 use std::fs;
+use std::path::PathBuf;
 
 use got_plot::{stack_plot, StackPlotOptions};
 use tempfile::tempdir;
@@ -70,4 +71,28 @@ fn aggregates_other_when_above_max_n() {
         s.matches("<polygon").count(),
         &s[..200.min(s.len())]
     );
+}
+
+#[test]
+fn renders_example_languages_json() {
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("examples")
+        .join("languages.json");
+    let dir = tempdir().unwrap();
+    let output = dir.path().join("languages.svg");
+    let opts = StackPlotOptions {
+        inputs: vec![example],
+        output: output.clone(),
+        max_n: 20,
+        normalize: false,
+        events: None,
+    };
+    stack_plot(&opts).unwrap();
+    let svg = fs::read_to_string(&output).unwrap();
+    assert!(svg.contains("<svg"));
+    for lang in ["C", "Dockerfile", "Python", "Rust", "Shell", "TypeScript"] {
+        assert!(svg.contains(lang), "expected legend label {lang:?} in SVG");
+    }
 }

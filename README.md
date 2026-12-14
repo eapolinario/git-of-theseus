@@ -249,6 +249,8 @@ git-of-theseus-stack-plot <output-dir>/languages.json --outfile languages.png
 git-of-theseus-stack-plot <output-dir>/exts.json --outfile exts.png
 ```
 
+See [`examples/languages.json`](examples/languages.json) for a sample `languages.json` curve you can plot directly (including with `--events examples/events.yaml`).
+
 **Survival plot** (percentage of lines still present after N years):
 
 ```shell
