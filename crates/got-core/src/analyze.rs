@@ -1,8 +1,8 @@
 //! Core analysis: walks a git repository's history along one branch, samples
 //! commits at fixed time intervals, runs `git blame` on each sampled
 //! revision (with a fast-diff optimisation that skips unchanged blobs) and
-//! aggregates surviving line counts by cohort / extension / author / dir /
-//! domain / commit SHA.
+//! aggregates surviving line counts by cohort / extension / language /
+//! author / dir / domain / commit SHA.
 //!
 //! This is a port of `git_of_theseus/analyze.py` to Rust. The output JSON
 //! files match the Python schema byte-for-byte so the existing
@@ -29,6 +29,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use rayon::prelude::*;
 
 use crate::cohort::format_cohort;
+use crate::languages::language_for_path;
 use crate::output::{write_curve_json, write_survival_json};
 use crate::path_filter::{extension, top_dir, PathFilter};
 
@@ -108,6 +109,7 @@ fn num_cpus_default() -> usize {
 enum Category {
     Cohort,
     Ext,
+    Language,
     Author,
     Dir,
     Domain,
@@ -128,6 +130,7 @@ pub struct AnalyzeResult {
     pub timestamps: Vec<DateTime<Utc>>,
     pub cohorts: BTreeMap<String, Vec<u64>>,
     pub exts: BTreeMap<String, Vec<u64>>,
+    pub languages: BTreeMap<String, Vec<u64>>,
     pub authors: BTreeMap<String, Vec<u64>>,
     pub dirs: BTreeMap<String, Vec<u64>>,
     pub domains: BTreeMap<String, Vec<u64>>,
@@ -251,6 +254,7 @@ pub fn merge_results(results: &[AnalyzeResult]) -> Result<AnalyzeResult> {
 
     let cohorts = merge_curve_maps(results, |r| &r.cohorts, &timestamps);
     let exts = merge_curve_maps(results, |r| &r.exts, &timestamps);
+    let languages = merge_curve_maps(results, |r| &r.languages, &timestamps);
     let authors = merge_curve_maps(results, |r| &r.authors, &timestamps);
     let dirs = merge_curve_maps(results, |r| &r.dirs, &timestamps);
     let domains = merge_curve_maps(results, |r| &r.domains, &timestamps);
@@ -272,6 +276,7 @@ pub fn merge_results(results: &[AnalyzeResult]) -> Result<AnalyzeResult> {
         timestamps,
         cohorts,
         exts,
+        languages,
         authors,
         dirs,
         domains,
@@ -411,8 +416,9 @@ fn analyze_in_memory_with_pool(
     // Step 3: for each sampled commit, walk the tree and collect blob
     // entries that pass the path filter (in parallel, one worker thread
     // per sampled commit). Cache the entries; also build `ext_set` /
-    // `dir_set` for the curve keys.
+    // `lang_set` / `dir_set` for the curve keys.
     let mut ext_set: HashSet<String> = HashSet::new();
+    let mut lang_set: HashSet<String> = HashSet::new();
     let mut dir_set: HashSet<String> = HashSet::new();
 
     let progress = make_bar(
@@ -437,6 +443,7 @@ fn analyze_in_memory_with_pool(
     for entries in &entries_per_commit {
         for entry in entries {
             ext_set.insert(extension(&entry.path));
+            lang_set.insert(language_for_path(&entry.path).to_string());
             dir_set.insert(top_dir(&entry.path));
         }
     }
@@ -461,6 +468,10 @@ fn analyze_in_memory_with_pool(
         .iter()
         .map(|e| Key(Category::Ext, e.clone()))
         .collect();
+    let lang_keys: Vec<Key> = lang_set
+        .iter()
+        .map(|l| Key(Category::Language, l.clone()))
+        .collect();
     let author_keys: Vec<Key> = author_set
         .iter()
         .map(|a| Key(Category::Author, a.clone()))
@@ -478,6 +489,7 @@ fn analyze_in_memory_with_pool(
     for k in cohort_keys
         .iter()
         .chain(ext_keys.iter())
+        .chain(lang_keys.iter())
         .chain(author_keys.iter())
         .chain(dir_keys.iter())
         .chain(domain_keys.iter())
@@ -559,6 +571,7 @@ fn analyze_in_memory_with_pool(
     // alphabetically sorted labels (matches Python `sorted(...)`).
     let mut cohorts: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut exts: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut languages: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut authors: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut dirs: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut domains: BTreeMap<String, Vec<u64>> = BTreeMap::new();
@@ -566,6 +579,7 @@ fn analyze_in_memory_with_pool(
         let target = match category {
             Category::Cohort => &mut cohorts,
             Category::Ext => &mut exts,
+            Category::Language => &mut languages,
             Category::Author => &mut authors,
             Category::Dir => &mut dirs,
             Category::Domain => &mut domains,
@@ -578,6 +592,7 @@ fn analyze_in_memory_with_pool(
         timestamps,
         cohorts,
         exts,
+        languages,
         authors,
         dirs,
         domains,
@@ -585,8 +600,8 @@ fn analyze_in_memory_with_pool(
     })
 }
 
-/// Writes `cohorts.json`, `exts.json`, `authors.json`, `dirs.json`,
-/// `domains.json` and `survival.json` to `options.outdir`.
+/// Writes `cohorts.json`, `exts.json`, `languages.json`, `authors.json`,
+/// `dirs.json`, `domains.json` and `survival.json` to `options.outdir`.
 pub fn write_outputs(options: &AnalyzeOptions, result: &AnalyzeResult) -> Result<()> {
     std::fs::create_dir_all(&options.outdir)
         .with_context(|| format!("creating outdir {}", options.outdir.display()))?;
@@ -599,6 +614,12 @@ pub fn write_outputs(options: &AnalyzeOptions, result: &AnalyzeResult) -> Result
     write_curve_json(
         options.outdir.join("exts.json"),
         &result.exts,
+        &result.timestamps,
+        |s| s.to_string(),
+    )?;
+    write_curve_json(
+        options.outdir.join("languages.json"),
+        &result.languages,
         &result.timestamps,
         |s| s.to_string(),
     )?;
@@ -947,11 +968,13 @@ fn blame_one(
         None
     };
     let mut h: FileHistogram = HashMap::new();
+    let mut file_lines: u64 = 0;
     for hunk in blame.iter() {
         let lines = hunk.lines_in_hunk() as u64;
         if lines == 0 {
             continue;
         }
+        file_lines += lines;
         let orig_oid = hunk.orig_commit_id();
         let signature = hunk.orig_signature();
         let (author_name, author_email) = mailmap_author_name_email(mailmap, &signature, quiet);
@@ -960,15 +983,11 @@ fn blame_one(
             .get(&orig_oid)
             .cloned()
             .unwrap_or_else(|| "MISSING".to_string());
-        let ext = extension(&entry.path);
-        let dir = top_dir(&entry.path);
         let domain = extract_domain(&author_email);
 
         let keys = [
             Key(Category::Cohort, cohort),
-            Key(Category::Ext, ext),
             Key(Category::Author, author_name),
-            Key(Category::Dir, dir),
             Key(Category::Domain, domain),
         ];
         for key in keys {
@@ -978,6 +997,14 @@ fn blame_one(
             *h.entry(Key(Category::Sha, orig_oid.to_string()))
                 .or_insert(0) += lines;
         }
+    }
+    if file_lines > 0 {
+        let ext = extension(&entry.path);
+        let lang = language_for_path(&entry.path).to_string();
+        let dir = top_dir(&entry.path);
+        h.insert(Key(Category::Ext, ext), file_lines);
+        h.insert(Key(Category::Language, lang), file_lines);
+        h.insert(Key(Category::Dir, dir), file_lines);
     }
     if let Some(start) = post_blame_start {
         let elapsed_us = start.elapsed().as_micros() as u64;
@@ -1064,10 +1091,17 @@ mod tests {
         cohorts_b.insert("2020".to_string(), vec![5u64]); // sampled at t2 only
         cohorts_b.insert("2021".to_string(), vec![2u64]);
 
+        let mut langs_a = BTreeMap::new();
+        langs_a.insert("Rust".to_string(), vec![1u64, 1u64]);
+        let mut langs_b = BTreeMap::new();
+        langs_b.insert("Rust".to_string(), vec![5u64]);
+        langs_b.insert("Python".to_string(), vec![2u64]);
+
         let a = AnalyzeResult {
             timestamps: vec![t0, t1],
             cohorts: cohorts_a,
             exts: BTreeMap::new(),
+            languages: langs_a,
             authors: BTreeMap::new(),
             dirs: BTreeMap::new(),
             domains: BTreeMap::new(),
@@ -1078,6 +1112,7 @@ mod tests {
             timestamps: vec![t2],
             cohorts: cohorts_b,
             exts: BTreeMap::new(),
+            languages: langs_b,
             authors: BTreeMap::new(),
             dirs: BTreeMap::new(),
             domains: BTreeMap::new(),
@@ -1093,6 +1128,8 @@ mod tests {
         assert_eq!(merged.cohorts.get("2020"), Some(&vec![1, 1, 1 + 5]));
         // "2021": only b contributes: 0 before t2, 2 at t2.
         assert_eq!(merged.cohorts.get("2021"), Some(&vec![0, 0, 2]));
+        assert_eq!(merged.languages.get("Rust"), Some(&vec![1, 1, 1 + 5]));
+        assert_eq!(merged.languages.get("Python"), Some(&vec![0, 0, 2]));
 
         assert_eq!(
             merged.survival.get("deadbeef"),

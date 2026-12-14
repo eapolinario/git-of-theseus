@@ -69,11 +69,13 @@ fn analyze_tiny_repo_end_to_end() {
 
     // Two sampled commits (one-week interval), so two timepoints.
     assert_eq!(result.timestamps.len(), 2);
-    // Both .py files contribute, so the .py extension curve should grow.
+    // Both .py files contribute, so the .py extension and Python language
+    // curves should grow together.
     let py_curve = result.exts.get(".py").expect("ext .py present");
     assert_eq!(py_curve.len(), 2);
     assert!(py_curve[0] > 0);
     assert!(py_curve[1] >= py_curve[0]);
+    assert_eq!(result.languages.get("Python"), Some(py_curve));
 
     // Cohorts: one per year (2020, 2021).
     assert!(result.cohorts.contains_key("2020"));
@@ -87,6 +89,7 @@ fn analyze_tiny_repo_end_to_end() {
     for name in [
         "cohorts.json",
         "exts.json",
+        "languages.json",
         "authors.json",
         "dirs.json",
         "domains.json",
@@ -155,7 +158,13 @@ fn analyze_many_writes_one_subdirectory_per_repository() {
 
     for name in ["repo-one", "repo-two"] {
         let repo_outdir = outdir.join(name);
-        for file in ["cohorts.json", "exts.json", "authors.json", "survival.json"] {
+        for file in [
+            "cohorts.json",
+            "exts.json",
+            "languages.json",
+            "authors.json",
+            "survival.json",
+        ] {
             let bytes = fs::read(repo_outdir.join(file))
                 .unwrap_or_else(|e| panic!("reading {name}/{file}: {e}"));
             let _: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -252,9 +261,10 @@ fn analyze_many_merge_sums_overlapping_labels_across_repositories() {
     // Union of both repos' single sampled commit each: two timepoints.
     assert_eq!(merged.timestamps.len(), 2);
 
-    // Both repos share the same extension/author/domain: values are
+    // Both repos share the same extension/language/author/domain: values are
     // summed, forward-filling repo-a's count before repo-b's first commit.
     assert_eq!(merged.exts.get(".py"), Some(&vec![1, 3]));
+    assert_eq!(merged.languages.get("Python"), Some(&vec![1, 3]));
     assert_eq!(merged.authors.get("Alice"), Some(&vec![1, 3]));
     assert_eq!(merged.domains.get("example.com"), Some(&vec![1, 3]));
 
@@ -267,6 +277,7 @@ fn analyze_many_merge_sums_overlapping_labels_across_repositories() {
     for file in [
         "cohorts.json",
         "exts.json",
+        "languages.json",
         "authors.json",
         "dirs.json",
         "domains.json",
@@ -339,6 +350,7 @@ fn pipelined_analysis_matches_single_commit_windows() {
     for file in [
         "cohorts.json",
         "exts.json",
+        "languages.json",
         "authors.json",
         "dirs.json",
         "domains.json",
@@ -427,4 +439,119 @@ fn analyze_applies_mailmap_author_rewriting() {
         .collect();
     assert!(labels.contains(&"Alice Wonderland"));
     assert!(!labels.contains(&"Alice"));
+}
+
+#[test]
+fn analyze_groups_languages_across_extensions_and_special_filenames() {
+    let dir = tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    run(&repo, &["init", "-q", "-b", "main"]);
+    run(&repo, &["config", "commit.gpgsign", "false"]);
+
+    // Commit 1: C (.c + .h) and extensionless Dockerfile + Makefile.
+    fs::write(repo.join("main.c"), "int main(void) {\n    return 0;\n}\n").unwrap();
+    fs::write(
+        repo.join("util.h"),
+        "#pragma once\nint add(int a, int b);\n",
+    )
+    .unwrap();
+    fs::write(repo.join("Dockerfile"), "FROM alpine:3.20\n").unwrap();
+    fs::write(repo.join("Makefile"), "all:\n\t@true\n").unwrap();
+    run(&repo, &["add", "."]);
+    run_with_date(
+        &repo,
+        "2021-01-01T00:00:00Z",
+        &["commit", "-q", "-m", "initial"],
+    );
+
+    // Commit 2: add JavaScript (.js + .jsx) and Rust (.rs), plus an unknown
+    // file (only included when --all-filetypes is set) and TypeScript (.ts + .tsx).
+    fs::write(repo.join("app.js"), "console.log(1);\n").unwrap();
+    fs::write(
+        repo.join("App.jsx"),
+        "export const App = () => <div />;\nexport default App;\n",
+    )
+    .unwrap();
+    fs::write(repo.join("lib.rs"), "pub fn hi() {}\n").unwrap();
+    fs::write(repo.join("mod.ts"), "export const x: number = 1;\n").unwrap();
+    fs::write(
+        repo.join("View.tsx"),
+        "export const View = () => <span />;\n",
+    )
+    .unwrap();
+    fs::write(repo.join("notes.customext"), "hello\nworld\n").unwrap();
+    run(&repo, &["add", "."]);
+    run_with_date(
+        &repo,
+        "2021-02-01T00:00:00Z",
+        &["commit", "-q", "-m", "second"],
+    );
+
+    // Default filetypes: .c + .h merge into "C", .js + .jsx merge into
+    // "JavaScript", Dockerfile and Makefile are distinct languages instead of
+    // colliding under "".
+    let default_out = dir.path().join("default");
+    let default_res = analyze(&AnalyzeOptions {
+        repo_dir: repo.clone(),
+        branch: "main".into(),
+        outdir: default_out.clone(),
+        quiet: true,
+        procs: 1,
+        ..Default::default()
+    })
+    .unwrap();
+
+    assert_eq!(default_res.languages.get("C"), Some(&vec![5, 5]));
+    assert_eq!(default_res.languages.get("Dockerfile"), Some(&vec![1, 1]));
+    assert_eq!(default_res.languages.get("Makefile"), Some(&vec![2, 2]));
+    assert_eq!(default_res.languages.get("JavaScript"), Some(&vec![0, 3]));
+    assert_eq!(default_res.languages.get("Rust"), Some(&vec![0, 1]));
+    assert_eq!(default_res.languages.get("TypeScript"), Some(&vec![0, 1]));
+
+    // Verify languages.json shape and sorted labels on disk.
+    let lang_json: serde_json::Value =
+        serde_json::from_slice(&fs::read(default_out.join("languages.json")).unwrap()).unwrap();
+    assert_eq!(
+        lang_json["labels"],
+        serde_json::json!([
+            "C",
+            "Dockerfile",
+            "JavaScript",
+            "Makefile",
+            "Rust",
+            "TypeScript"
+        ])
+    );
+    assert_eq!(
+        lang_json["y"],
+        serde_json::json!([[5, 5], [1, 1], [0, 3], [2, 2], [0, 1], [0, 1]])
+    );
+
+    // With --all-filetypes: .ts + .tsx both roll up into "TypeScript", and the
+    // unrecognized extension lands under "Unknown".
+    let all_out = dir.path().join("all");
+    let all_res = analyze(&AnalyzeOptions {
+        repo_dir: repo,
+        branch: "main".into(),
+        outdir: all_out,
+        all_filetypes: true,
+        quiet: true,
+        procs: 1,
+        ..Default::default()
+    })
+    .unwrap();
+
+    assert_eq!(all_res.languages.get("TypeScript"), Some(&vec![0, 2]));
+    assert_eq!(all_res.languages.get("Unknown"), Some(&vec![0, 2]));
+
+    // Total surviving lines summed across languages must equal the total
+    // summed across extensions at every sampled timestamp.
+    for res in [&default_res, &all_res] {
+        for t in 0..res.timestamps.len() {
+            let lang_total: u64 = res.languages.values().map(|s| s[t]).sum();
+            let ext_total: u64 = res.exts.values().map(|s| s[t]).sum();
+            assert_eq!(lang_total, ext_total, "mismatch at sample {t}");
+        }
+    }
 }

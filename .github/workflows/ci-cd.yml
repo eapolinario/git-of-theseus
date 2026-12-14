@@ -34,6 +34,7 @@ jobs:
               git-of-theseus-stack-plot /tmp/got/cohorts.json &&
               git-of-theseus-stack-plot /tmp/got/cohorts.json --normalize &&
               git-of-theseus-stack-plot /tmp/got/exts.json &&
+              git-of-theseus-stack-plot /tmp/got/languages.json &&
               git-of-theseus-stack-plot /tmp/got/authors.json &&
               git-of-theseus-line-plot /tmp/got/authors.json &&
               git-of-theseus-line-plot /tmp/got/dirs.json &&
@@ -112,7 +113,7 @@ jobs:
           # Sanity-check JSON shape.
           python3 - <<'PY'
           import json
-          for fn in ['cohorts.json','exts.json','authors.json','dirs.json','domains.json']:
+          for fn in ['cohorts.json','exts.json','languages.json','authors.json','dirs.json','domains.json']:
               d = json.load(open(f'got-rs/{fn}'))
               assert set(d.keys()) == {'y','ts','labels'}, fn
               assert len(d['labels']) == len(d['y']), fn
@@ -127,10 +128,12 @@ jobs:
           ./target/release/git-of-theseus-stack-plot got-rs/cohorts.json --outfile got-rs/cohorts.png
           ./target/release/git-of-theseus-stack-plot got-rs/cohorts.json --normalize --outfile got-rs/cohorts-norm.png
           ./target/release/git-of-theseus-stack-plot got-rs/exts.json --outfile got-rs/exts.png
+          ./target/release/git-of-theseus-stack-plot got-rs/languages.json --outfile got-rs/languages.png
           ./target/release/git-of-theseus-stack-plot got-rs/authors.json --outfile got-rs/authors.png
           ./target/release/git-of-theseus-line-plot got-rs/authors.json --outfile got-rs/authors-line.png
           ./target/release/git-of-theseus-line-plot got-rs/dirs.json --outfile got-rs/dirs.png
           ./target/release/git-of-theseus-stack-plot got-rs/cohorts.json --events examples/events.yaml --outfile got-rs/cohorts-events.png
+          ./target/release/git-of-theseus-stack-plot examples/languages.json --events examples/events.yaml --outfile got-rs/example-languages-events.svg
           ./target/release/git-of-theseus-line-plot got-rs/authors.json --events examples/events.yaml --outfile got-rs/authors-events.svg
           ./target/release/git-of-theseus-survival-plot got-rs/survival.json --exp-fit --outfile got-rs/survival.png
 

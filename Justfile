@@ -57,6 +57,7 @@ test: unit-test
     cargo run --release -p got-cli --bin git-of-theseus-stack-plot -- got/cohorts.json --outfile got/cohorts.png
     cargo run --release -p got-cli --bin git-of-theseus-stack-plot -- got/cohorts.json --normalize --outfile got/cohorts_normalized.png
     cargo run --release -p got-cli --bin git-of-theseus-stack-plot -- got/exts.json --outfile got/exts.png
+    cargo run --release -p got-cli --bin git-of-theseus-stack-plot -- got/languages.json --outfile got/languages.png
     cargo run --release -p got-cli --bin git-of-theseus-stack-plot -- got/authors.json --outfile got/authors.png
     cargo run --release -p got-cli --bin git-of-theseus-line-plot -- got/authors.json --outfile got/authors_line.png
     cargo run --release -p got-cli --bin git-of-theseus-line-plot -- got/dirs.json --outfile got/dirs.png
