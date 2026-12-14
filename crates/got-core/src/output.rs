@@ -2,8 +2,8 @@
 //! `git_of_theseus/analyze.py`. The Python plot scripts read these files
 //! verbatim, so we reproduce the field names and shapes exactly:
 //!
-//! Curve files (`cohorts.json`, `exts.json`, `authors.json`, `dirs.json`,
-//! `domains.json`):
+//! Curve files (`cohorts.json`, `exts.json`, `languages.json`, `authors.json`,
+//! `dirs.json`, `domains.json`):
 //!     {"y": [[int, ...], ...], "ts": ["YYYY-MM-DDTHH:MM:SS", ...], "labels": [str, ...]}
 //!
 //! Survival file (`survival.json`):

@@ -109,6 +109,7 @@ This writes several JSON files to `<output-dir>`:
 | `cohorts.json` | Lines of code grouped by the year they were added |
 | `authors.json` | Lines of code grouped by author |
 | `exts.json` | Lines of code grouped by file extension |
+| `languages.json` | Lines of code grouped by language (derived from GitHub Linguist filename/extension mappings) |
 | `dirs.json` | Lines of code grouped by top-level directory |
 | `domains.json` | Lines of code grouped by author email domain |
 | `survival.json` | Data for survival curve estimation |
@@ -166,7 +167,7 @@ Analyzing multiple repositories and overlaying their plots works the same way:
 `git-of-theseus-analyze` additionally supports `--merge`: instead of one output subdirectory per repository, it
 combines every repository into a single set of output files written
 directly to `--outdir`. Series for a label shared across repositories
-(the same author, extension, cohort, directory, or domain) are aligned
+(the same author, extension, language, cohort, directory, or domain) are aligned
 onto a shared timeline and summed, so the result reads as if all the
 repositories were one project:
 
@@ -239,11 +240,12 @@ The Rust port is being delivered incrementally. Tracked work:
 
 ### Step 2 — Generate plots
 
-**Stack plot** (cohorts, authors, file extensions, or directories):
+**Stack plot** (cohorts, authors, languages, file extensions, or directories):
 
 ```shell
 git-of-theseus-stack-plot <output-dir>/cohorts.json
 git-of-theseus-stack-plot <output-dir>/authors.json
+git-of-theseus-stack-plot <output-dir>/languages.json --outfile languages.png
 git-of-theseus-stack-plot <output-dir>/exts.json --outfile exts.png
 ```
 
