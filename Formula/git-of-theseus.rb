@@ -3,18 +3,18 @@
 class GitOfTheseus < Formula
   desc "Analyze the evolution of a Git repository's code over time"
   homepage "https://github.com/eapolinario/git-of-theseus"
-  version "0.5.2"
+  version "0.6.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/eapolinario/git-of-theseus/releases/download/v0.5.2/git-of-theseus-v0.5.2-aarch64-apple-darwin.tar.gz"
-      sha256 "de023c578b9549ecf274cbefd3d48a6d81b6b960b7c483347d82b2b7c884e960"
+      url "https://github.com/eapolinario/git-of-theseus/releases/download/v0.6.0/git-of-theseus-v0.6.0-aarch64-apple-darwin.tar.gz"
+      sha256 "1b620d39f00bdb6ee124b0e5b0cc7b1cfa0ffbe8cb3be631e006611bbcfd996a"
     end
 
     on_intel do
-      url "https://github.com/eapolinario/git-of-theseus/releases/download/v0.5.2/git-of-theseus-v0.5.2-x86_64-apple-darwin.tar.gz"
-      sha256 "8defa0a578e48a02db97f23ce67cf2b67315e05305921c59128b2d072f2f3afa"
+      url "https://github.com/eapolinario/git-of-theseus/releases/download/v0.6.0/git-of-theseus-v0.6.0-x86_64-apple-darwin.tar.gz"
+      sha256 "1abda2004130eb23413612c678934f0b22de8dbacc54b322ffab309f257dbb24"
     end
   end
 
