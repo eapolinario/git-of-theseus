@@ -96,7 +96,9 @@ Release versioning and tag preparation are documented in
 
 ## Browser / WebAssembly App (Public GitHub Repos)
 
-`git-of-theseus` also compiles to WebAssembly (`crates/got-wasm`) and ships a static browser frontend in [`web/`](web/README.md) deployable to GitHub Pages. It fetches public repositories directly into memory via Git Wire Protocol v2 (`ls-refs` + `fetch`) and runs `got-core` on top of a pure-Rust `gitoxide` (`gix-pack` + `gix-blame`) backend inside a Web Worker.
+Try it in your browser at **[eapolinario.github.io/git-of-theseus](https://eapolinario.github.io/git-of-theseus/)**.
+
+`git-of-theseus` compiles to WebAssembly (`crates/got-wasm`) and ships a static browser frontend in [`web/`](web/README.md) published automatically to GitHub Pages (`.github/workflows/pages.yml`). It fetches public repositories directly into memory via Git Wire Protocol v2 (`ls-refs` + `fetch`) and runs `got-core` on top of a pure-Rust `gitoxide` (`gix-pack` + `gix-blame`) backend inside a Web Worker.
 
 To build and run the web app locally:
 

@@ -1,6 +1,6 @@
 # `git-of-theseus` in the Browser (WebAssembly)
 
-Static single-page web application (deployable to **GitHub Pages**) that runs `git-of-theseus` entirely in the browser on **public** Git repositories.
+Static single-page web application — hosted on **GitHub Pages** at **[eapolinario.github.io/git-of-theseus](https://eapolinario.github.io/git-of-theseus/)** — that runs `git-of-theseus` entirely in the browser on **public** Git repositories.
 
 ## Architecture
 
