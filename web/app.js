@@ -20,7 +20,6 @@ const state = {
   worker: null,
   activeRunId: 0,
   running: false,
-  repoDisplay: "",
   analysis: null,
   activeTab: "cohorts",
   plotMode: "stack", // "stack" | "line"
@@ -90,6 +89,9 @@ function setRunning(running) {
   els.runBtn.disabled = running;
   els.cancelBtn.hidden = !running;
   els.progressPanel.hidden = !running;
+  document.querySelectorAll("[data-example-repo]").forEach((btn) => {
+    btn.disabled = running;
+  });
 }
 
 function showError(msg) {
@@ -146,6 +148,7 @@ function handleWorkerMessage(event) {
   if (msg.type === "result") {
     setRunning(false);
     state.analysis = {
+      repoDisplay: msg.repoDisplay || "Repository",
       data: msg.result,
       packBytesLen: msg.packBytesLen,
       defaultBranch: msg.defaultBranch,
@@ -193,13 +196,13 @@ function updateProgressUI({ phase, message, completed, total, bytesDownloaded })
 
 function renderSummary() {
   if (!state.analysis) return;
-  const { data, packBytesLen, elapsedMs } = state.analysis;
+  const { repoDisplay, data, packBytesLen, elapsedMs } = state.analysis;
   const meta = data.meta;
   const packMb = (packBytesLen / (1024 * 1024)).toFixed(2);
   const secs = (elapsedMs / 1000).toFixed(2);
 
   els.statsSummary.innerHTML = [
-    [`Repository`, state.repoDisplay],
+    [`Repository`, repoDisplay],
     [`Pack size`, `${packMb} MB`],
     [`Git objects`, meta.indexed_objects.toLocaleString()],
     [`Sampled commits`, meta.sampled_commits.toLocaleString()],
@@ -236,13 +239,15 @@ function renderActiveChart() {
 
   els.tooltip.hidden = true;
 
+  const repoLabel = state.analysis.repoDisplay || "Repository";
+
   if (isSurvival) {
     const surv = computeSurvival(state.analysis.data.survival, {
       years: state.survivalYears,
       expFit: state.expFit,
     });
     const { svg } = buildSurvivalSvg(surv, {
-      repoLabel: state.repoDisplay || "Repository",
+      repoLabel,
     });
     state.currentSvg = svg;
     state.currentLayout = null;
@@ -257,7 +262,7 @@ function renderActiveChart() {
     mode: state.plotMode,
   });
   const { svg, layout } = buildCurveSvg(prepared, {
-    title: `${state.repoDisplay} — ${tabMeta.title}`,
+    title: `${repoLabel} — ${tabMeta.title}`,
   });
   state.currentSvg = svg;
   state.currentLayout = layout;
@@ -369,7 +374,14 @@ function startAnalysisFromForm() {
   const cohortFormat = els.cohortSelect.value || "%Y";
   const maxN = Math.max(3, Math.min(50, Number(els.maxNInput.value) || 20));
   state.maxN = maxN;
-  state.repoDisplay = parsedRepo.displayName;
+
+  // Clear any previous analysis/chart state so failed or cancelled runs never
+  // show old curves under the new repository's name.
+  state.analysis = null;
+  state.currentSvg = "";
+  state.currentLayout = null;
+  els.resultsSection.hidden = true;
+  els.tooltip.hidden = true;
 
   // Update shareable URL query parameter without reloading
   const url = new URL(window.location.href);
@@ -378,7 +390,9 @@ function startAnalysisFromForm() {
   else url.searchParams.delete("branch");
   window.history.replaceState({}, "", url);
 
-  const worker = state.worker || spawnWorker();
+  // Terminate any in-flight Worker before starting a new run, otherwise reuse
+  // an idle initialized Worker.
+  const worker = state.running || !state.worker ? spawnWorker() : state.worker;
   const runId = ++state.activeRunId;
   setRunning(true);
   els.progressFill.style.width = "6%";
@@ -389,6 +403,7 @@ function startAnalysisFromForm() {
     type: "analyze",
     id: runId,
     payload: {
+      repoDisplay: parsedRepo.displayName,
       cloneUrl: parsedRepo.cloneUrl,
       proxyUrl: els.proxyInput.value.trim(),
       branch,
@@ -467,8 +482,8 @@ els.chartContainer.addEventListener("mouseleave", () => {
 });
 
 els.downloadSvgBtn.addEventListener("click", () => {
-  if (!state.currentSvg) return;
-  const slug = (state.repoDisplay || "repo").replace(/[^A-Za-z0-9_.-]+/g, "_");
+  if (!state.currentSvg || !state.analysis) return;
+  const slug = (state.analysis.repoDisplay || "repo").replace(/[^A-Za-z0-9_.-]+/g, "_");
   triggerDownload(`${slug}-${state.activeTab}.svg`, state.currentSvg, "image/svg+xml");
 });
 

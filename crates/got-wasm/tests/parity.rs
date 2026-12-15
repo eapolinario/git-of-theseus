@@ -218,8 +218,105 @@ pub fn mul(a: i32, b: i32) -> i32 {
     assert_eq!(wasm_resp.dirs, expected.dirs, "dirs mismatch");
     assert_eq!(wasm_resp.domains, expected.domains, "domains mismatch");
     assert_eq!(wasm_resp.survival, expected.survival, "survival mismatch");
+    assert_eq!(wasm_resp.meta.skipped_binary_files, 0);
     assert_eq!(wasm_resp.meta.skipped_missing_blobs, 0);
     assert!(wasm_resp.meta.warnings.is_empty());
+}
+
+#[test]
+fn all_filetypes_skips_modified_binary_blobs_without_counting_binary_lines() {
+    let dir = tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-01-01T00:00:00Z",
+        &["init", "-q", "-b", "main"],
+    );
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-01-01T00:00:00Z",
+        &["config", "commit.gpgsign", "false"],
+    );
+
+    fs::write(
+        repo.join("notes.md"),
+        "line one
+line two
+",
+    )
+    .unwrap();
+    fs::write(repo.join("asset.bin"), [0x89, b'P', b'\n', 0x00, b'A']).unwrap();
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-01-01T00:00:00Z",
+        &["add", "-A"],
+    );
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-01-01T00:00:00Z",
+        &["commit", "-q", "-m", "c1"],
+    );
+
+    // Growing the number of 0x0A bytes inside a NUL-containing binary blob
+    // across commits would trip gix-blame's line-count invariant if binary
+    // blobs were not skipped up front.
+    fs::write(
+        repo.join("asset.bin"),
+        [
+            0x89, b'P', b'\n', 0x00, b'B', b'\n', b'C', b'\n', b'D', b'\n',
+        ],
+    )
+    .unwrap();
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-02-01T00:00:00Z",
+        &["add", "-A"],
+    );
+    git_as(
+        &repo,
+        "Alice",
+        "alice@example.com",
+        "2023-02-01T00:00:00Z",
+        &["commit", "-q", "-m", "c2"],
+    );
+
+    let head_oid = rev_parse(&repo, "HEAD");
+    let pack_bytes = pack_repo_revs(&repo, &format!("{head_oid}\n"));
+
+    let resp = analyze_pack_bytes(
+        pack_bytes,
+        &PackAnalysisRequest {
+            head_oid,
+            default_branch: Some("main".to_string()),
+            branches: BTreeMap::new(),
+            branch: String::new(),
+            cohort_format: "%Y".to_string(),
+            interval_secs: got_core::DEFAULT_INTERVAL_SECS,
+            only: Vec::new(),
+            ignore: Vec::new(),
+            all_filetypes: true,
+            ignore_whitespace: false,
+        },
+        &mut NoopProgress,
+    )
+    .unwrap();
+
+    // Only the 2 lines in notes.md are counted across both sampled commits;
+    // both revisions of asset.bin are skipped as binary.
+    assert_eq!(resp.cohorts.y, vec![vec![2, 2]]);
+    assert_eq!(resp.meta.skipped_binary_files, 2);
 }
 
 #[test]

@@ -6,6 +6,11 @@ members = [
     "crates/got-plot",
     "crates/got-wasm",
 ]
+default-members = [
+    "crates/got-core",
+    "crates/got-cli",
+    "crates/got-plot",
+]
 
 [workspace.package]
 version = "0.6.0"

@@ -127,7 +127,7 @@ export function parseLsRefsResponse(buf) {
   let headOid = null;
   let defaultBranch = null;
   /** @type {Record<string, string>} */
-  const branches = {};
+  const branches = Object.create(null);
 
   while (pos + 4 <= buf.length) {
     const lenHex = decoder.decode(buf.subarray(pos, pos + 4));
@@ -163,9 +163,13 @@ export function parseLsRefsResponse(buf) {
   }
 
   if (!headOid) {
-    const fallback = defaultBranch && branches[defaultBranch]
-      ? branches[defaultBranch]
-      : branches.main || branches.master || Object.values(branches)[0] || null;
+    const fallback =
+      defaultBranch && Object.hasOwn(branches, defaultBranch)
+        ? branches[defaultBranch]
+        : (Object.hasOwn(branches, "main") ? branches.main : null) ||
+          (Object.hasOwn(branches, "master") ? branches.master : null) ||
+          Object.values(branches)[0] ||
+          null;
     headOid = fallback;
   }
 
@@ -342,9 +346,10 @@ export async function fetchRepoPack({
   }
 
   const requestedBranch = branch.trim();
-  const targetOid = requestedBranch && branches[requestedBranch]
-    ? branches[requestedBranch]
-    : headOid;
+  const targetOid =
+    requestedBranch && Object.hasOwn(branches, requestedBranch)
+      ? branches[requestedBranch]
+      : headOid;
 
   const fetchArgs = [
     encodePktLine("command=fetch\n"),

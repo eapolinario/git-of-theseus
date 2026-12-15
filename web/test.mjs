@@ -55,6 +55,16 @@ test("parseLsRefsResponse and readFetchPackStream demux protocol v2", async () =
   assert.equal(parsed.headOid, sha);
   assert.equal(parsed.defaultBranch, "master");
   assert.equal(parsed.branches.master, sha);
+  assert.equal(Object.getPrototypeOf(parsed.branches), null);
+  assert.equal(Object.hasOwn(parsed.branches, "constructor"), false);
+
+  const protoSha = "1111111111111111111111111111111111111111";
+  const protoBuf = concatBytes([
+    encodePktLine(`${protoSha} refs/heads/__proto__\n`),
+    FLUSH_PKT,
+  ]);
+  const protoParsed = parseLsRefsResponse(protoBuf);
+  assert.equal(protoParsed.branches["__proto__"], protoSha);
 
   const fakePack = new Uint8Array([0x50, 0x41, 0x43, 0x4b, 0, 0, 0, 2, 0, 0, 0, 0]);
   const sideband1 = new Uint8Array(1 + fakePack.length);

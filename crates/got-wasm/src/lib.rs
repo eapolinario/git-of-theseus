@@ -32,6 +32,10 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use web_time::Instant;
 
+/// Number of initial bytes inspected for NUL (`0x00`) to classify a blob as
+/// binary, matching Git / `xdiff`'s `FIRST_FEW_BYTES` heuristic.
+const BINARY_CHECK_BYTES: usize = 8000;
+
 /// Default LRU byte budget for decoded delta chains inside `gix-pack`.
 const PACK_LRU_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
@@ -82,6 +86,7 @@ pub struct PackAnalysisMeta {
     pub indexed_objects: usize,
     pub sampled_commits: usize,
     pub files_blamed: u64,
+    pub skipped_binary_files: u64,
     pub skipped_missing_blobs: u64,
     pub warnings: Vec<String>,
 }
@@ -277,6 +282,7 @@ fn to_gix_oid(id: GitOid) -> ObjectId {
 
 #[derive(Default)]
 struct BackendCounters {
+    skipped_binary_files: u64,
     skipped_missing_blobs: u64,
 }
 
@@ -610,30 +616,47 @@ impl GitBackend for InMemoryPackBackend {
             let commit_id = to_gix_oid(commit_oid);
 
             // Check whether the target blob is present (partial clones with
-            // `filter blob:limit=...` omit oversized blobs).
-            let exists = self
+            // `filter blob:limit=...` omit oversized blobs) and skip binary
+            // blobs (NUL byte within the first 8,000 bytes) before handing
+            // them to `gix-blame`.
+            match self
                 .odb
                 .try_find(&blob_id, &mut blob_buf)
                 .map_err(|e| anyhow!("reading blob {} ({}): {e}", entry.blob_oid, entry.path))?
-                .is_some();
-            if !exists {
-                self.counters.borrow_mut().skipped_missing_blobs += 1;
-                on_file_done(1);
-                out.push((plan_idx, entry.path.clone(), Vec::new()));
-                continue;
+            {
+                None => {
+                    self.counters.borrow_mut().skipped_missing_blobs += 1;
+                    on_file_done(1);
+                    out.push((plan_idx, entry.path.clone(), Vec::new()));
+                    continue;
+                }
+                Some(data) => {
+                    let check_len = data.data.len().min(BINARY_CHECK_BYTES);
+                    if data.data[..check_len].contains(&0) {
+                        self.counters.borrow_mut().skipped_binary_files += 1;
+                        on_file_done(1);
+                        out.push((plan_idx, entry.path.clone(), Vec::new()));
+                        continue;
+                    }
+                }
             }
 
             let blame_start = measure_time.then(Instant::now);
             let blame_res = {
                 let mut platform = self.diff_platform.borrow_mut();
-                gix_blame::file(
+                let res = gix_blame::file(
                     &self.odb,
                     gix_blame::Start::Commit(commit_id),
                     None,
                     &mut platform,
                     BStr::new(entry.path.as_bytes()),
                     gix_blame::Options::default(),
-                )
+                );
+                // Release decoded diff buffers retained by `Platform::set_resource`
+                // across both successful and failed blame calls so memory stays
+                // bounded by `PACK_LRU_CACHE_BYTES`.
+                platform.clear_resource_cache();
+                res
             };
             if let Some(start) = blame_start {
                 timing
@@ -751,6 +774,7 @@ pub fn analyze_pack_bytes<P: ProgressReporter>(
             indexed_objects,
             sampled_commits: result.timestamps.len(),
             files_blamed,
+            skipped_binary_files: counters.skipped_binary_files,
             skipped_missing_blobs: counters.skipped_missing_blobs,
             warnings,
         },

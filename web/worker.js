@@ -8,7 +8,10 @@ let wasmReady = null;
 
 async function ensureWasm() {
   if (!wasmReady) {
-    wasmReady = initWasm();
+    wasmReady = initWasm().catch((err) => {
+      wasmReady = null;
+      throw err;
+    });
   }
   await wasmReady;
 }
@@ -24,6 +27,7 @@ self.addEventListener("message", async (event) => {
     await ensureWasm();
 
     const {
+      repoDisplay,
       cloneUrl,
       proxyUrl,
       branch,
@@ -86,6 +90,7 @@ self.addEventListener("message", async (event) => {
     self.postMessage({
       type: "result",
       id,
+      repoDisplay: repoDisplay || "",
       result,
       packBytesLen: fetched.packBytes.byteLength,
       defaultBranch: fetched.defaultBranch,
