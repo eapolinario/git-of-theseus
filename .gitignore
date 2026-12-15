@@ -14,8 +14,9 @@ got/
 *.png
 !pics/*.png
 
-# Rust
+# Rust / WebAssembly
 /target/
+/web/pkg/
 **/*.rs.bk
 
 # Nix

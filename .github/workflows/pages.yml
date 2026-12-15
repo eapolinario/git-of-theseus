@@ -1,0 +1,83 @@
+name: Deploy Web App to GitHub Pages
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/got-core/**
+      - crates/got-wasm/**
+      - web/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build got-wasm and static site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo registry / build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wb
+        run: |
+          version=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install matching wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@${{ steps.wb.outputs.version }}
+          fallback: none
+
+      - name: Build WASM bundle
+        run: |
+          cargo build -p got-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
+          wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/wasm-release/got_wasm.wasm
+          rm -f web/pkg/.gitignore
+
+      - name: Stage static site directory
+        run: |
+          mkdir -p _site
+          cp web/index.html web/styles.css web/app.js web/worker.js web/protocol.js web/charts.js _site/
+          cp -r web/pkg _site/pkg
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

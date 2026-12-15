@@ -1,0 +1,39 @@
+[package]
+name = "got-wasm"
+description = "WebAssembly bindings and in-memory packfile backend for git-of-theseus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version = "1.94"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow.workspace = true
+got-core = { path = "../got-core", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+web-time.workspace = true
+js-sys = "0.3"
+
+# Pure-Rust Git packfile + blame stack (gitoxide), pinned to Rust 1.94-compatible releases.
+gix-actor = "<0.45"
+gix-blame = { version = ">=0.20, <0.21", default-features = false, features = ["sha1"] }
+gix-diff = { version = ">=0.70, <0.71", default-features = false, features = ["blob"] }
+gix-error = "0.5"
+gix-filter = { version = "<0.37", default-features = false }
+gix-glob = "<0.30"
+gix-hash = { version = "<0.29", features = ["sha1"] }
+gix-mailmap = "=0.36.1"
+gix-object = "<0.67"
+gix-pack = { version = "<0.78", default-features = false, features = ["pack-cache-lru-dynamic", "object-cache-dynamic"] }
+gix-worktree = { version = "<0.60", default-features = false, features = ["attributes"] }
+gix-zlib = "0.4"
+
+[dev-dependencies]
+got-core = { path = "../got-core" }
+tempfile = "3"
