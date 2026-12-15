@@ -45,6 +45,19 @@ all REPO OUTDIR="got":
     just survival-plot {{ OUTDIR }}/survival.json survival.png
     just survival-plot-expfit {{ OUTDIR }}/survival.json survival_expfit.png
 
+# Build the WebAssembly package into web/pkg/.
+wasm-build:
+    cargo build -p got-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
+    wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/wasm-release/got_wasm.wasm
+
+# Run the browser protocol, chart, and WASM integration tests in Node.js.
+web-test: wasm-build
+    node --test web/test.mjs
+
+# Serve the static web app locally at http://localhost:8000.
+web-serve: wasm-build
+    python3 -m http.server 8000 --directory web
+
 # Run the Rust workspace unit test suite.
 unit-test:
     cargo fmt --check

@@ -173,3 +173,50 @@ jobs:
           name: windows-x86_64-binaries
           path: target/x86_64-pc-windows-msvc/release/*.exe
           if-no-files-found: error
+
+  test-wasm:
+    runs-on: ubuntu-latest
+    name: Build and test WebAssembly target
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo registry / build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wb
+        run: |
+          version=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install matching wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@${{ steps.wb.outputs.version }}
+          fallback: none
+
+      - name: Check got-core wasm32 no-default-features
+        run: cargo check -p got-core --no-default-features --target wasm32-unknown-unknown --locked
+
+      - name: Build got-wasm and generate web bindings
+        run: |
+          cargo build -p got-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
+          wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/wasm-release/got_wasm.wasm
+
+      - name: Setup Node.js and run web + WASM end-to-end tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run web tests
+        run: node --test web/test.mjs

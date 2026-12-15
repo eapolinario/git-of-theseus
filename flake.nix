@@ -63,6 +63,7 @@
             pkgs.clippy
             pkgs.rustfmt
             pkgs.rust-analyzer
+            pkgs.wasm-bindgen-cli
           ];
 
           # Help rust-analyzer find the standard library sources.

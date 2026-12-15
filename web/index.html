@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Git of Theseus — WebAssembly Repository Analyzer</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div>
+          <h1>Git of Theseus</h1>
+          <p>
+            Analyze how a public GitHub repository evolves over time — running
+            100% client-side in your browser via Rust + WebAssembly.
+          </p>
+        </div>
+        <a
+          class="gh-link"
+          href="https://github.com/eapolinario/git-of-theseus"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub / CLI Docs ↗
+        </a>
+      </header>
+
+      <section class="card">
+        <form id="analyze-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="repo-input">Public GitHub Repository</label>
+              <input
+                id="repo-input"
+                type="text"
+                value="eapolinario/git-of-theseus"
+                placeholder="owner/repo or https://github.com/owner/repo"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="branch-input">Branch</label>
+              <input
+                id="branch-input"
+                type="text"
+                placeholder="auto (HEAD)"
+              />
+            </div>
+            <div class="field">
+              <label for="interval-select">Sampling Interval</label>
+              <select id="interval-select">
+                <option value="86400">1 day</option>
+                <option value="604800" selected>7 days (default)</option>
+                <option value="1209600">14 days</option>
+                <option value="2592000">30 days</option>
+                <option value="7776000">90 days</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cohort-select">Cohort Bucket</label>
+              <select id="cohort-select">
+                <option value="%Y" selected>Year (%Y)</option>
+                <option value="%Y-%m">Year-Month (%Y-%m)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="maxn-input">Max Series</label>
+              <input id="maxn-input" type="number" min="3" max="50" value="20" />
+            </div>
+          </div>
+
+          <div class="examples-row">
+            <span>Try example:</span>
+            <button type="button" class="chip" data-example-repo="eapolinario/git-of-theseus">
+              eapolinario/git-of-theseus
+            </button>
+            <button type="button" class="chip" data-example-repo="erikbern/git-of-theseus">
+              erikbern/git-of-theseus
+            </button>
+            <button type="button" class="chip" data-example-repo="sharkdp/fd">
+              sharkdp/fd
+            </button>
+          </div>
+
+          <details class="advanced">
+            <summary>Advanced Filters &amp; CORS Proxy Settings</summary>
+            <div class="advanced-grid">
+              <div class="field">
+                <label for="only-input">Only Globs (comma-separated)</label>
+                <input id="only-input" type="text" placeholder="e.g. crates/**, *.rs" />
+              </div>
+              <div class="field">
+                <label for="ignore-input">Ignore Globs (comma-separated)</label>
+                <input id="ignore-input" type="text" placeholder="e.g. **/vendor/**, *.lock" />
+              </div>
+              <div class="field">
+                <label for="blob-limit-select">Partial-Clone Blob Cap</label>
+                <select id="blob-limit-select">
+                  <option value="524288" selected>512 KB (skip large assets)</option>
+                  <option value="2097152">2 MB</option>
+                  <option value="0">Unlimited (full pack)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="proxy-input">Git Smart-HTTP CORS Proxy</label>
+                <input
+                  id="proxy-input"
+                  type="url"
+                  value="https://cors.isomorphic-git.org"
+                />
+              </div>
+              <label class="checkbox-field">
+                <input id="all-filetypes-input" type="checkbox" />
+                Include non-code filetypes
+              </label>
+            </div>
+          </details>
+
+          <div class="actions-row">
+            <button id="run-btn" type="submit" class="btn-primary">
+              Analyze Repository
+            </button>
+            <button id="cancel-btn" type="button" class="btn-secondary" hidden>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section id="progress-panel" class="card" hidden>
+        <div class="progress-header">
+          <span id="progress-label">Starting…</span>
+          <span id="progress-detail" style="font-family: ui-monospace, monospace"></span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+      </section>
+
+      <div id="error-banner" class="banner banner-error" hidden></div>
+      <div id="warnings-banner" class="banner banner-warn" hidden></div>
+
+      <section id="results-section" class="card" hidden>
+        <div id="stats-summary" class="stats-row"></div>
+
+        <div class="toolbar">
+          <div id="tabs-bar" class="tabs"></div>
+
+          <div id="curve-controls" class="plot-controls">
+            <div class="segmented">
+              <button id="mode-stack-btn" type="button" class="active">Stacked</button>
+              <button id="mode-line-btn" type="button">Lines</button>
+            </div>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+              <input id="normalize-toggle" type="checkbox" />
+              Normalize (%)
+            </label>
+          </div>
+
+          <div id="survival-controls" class="plot-controls" hidden>
+            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+              <input id="exp-fit-toggle" type="checkbox" checked />
+              Exponential half-life fit
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 6px">
+              Horizon:
+              <select id="years-select" style="padding: 4px 8px; border-radius: 5px; border: 1px solid #cbd5e1">
+                <option value="2">2 years</option>
+                <option value="5" selected>5 years</option>
+                <option value="10">10 years</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="chart-stage-wrap">
+          <div id="chart-container" class="chart-stage"></div>
+          <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+        </div>
+
+        <div class="export-bar">
+          <button id="download-svg-btn" type="button" class="btn-secondary">
+            Download SVG Plot
+          </button>
+          <button id="download-json-btn" type="button" class="btn-secondary">
+            Download Current JSON
+          </button>
+          <button id="download-all-btn" type="button" class="btn-secondary">
+            Download All 7 CLI JSONs
+          </button>
+        </div>
+      </section>
+
+      <footer>
+        Powered by <code>got-core</code> + <code>got-wasm</code> (<code>gitoxide</code>
+        in-memory packfile blame). For huge repositories or private clones, use
+        the native <code>git-of-theseus-analyze</code> CLI.
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -94,6 +94,22 @@ Executables will be in `target/release/`. Add that directory to your `$PATH`, or
 Release versioning and tag preparation are documented in
 [`docs/releasing.md`](docs/releasing.md).
 
+## Browser / WebAssembly App (Public GitHub Repos)
+
+Try it in your browser at **[eapolinario.github.io/git-of-theseus](https://eapolinario.github.io/git-of-theseus/)**.
+
+`git-of-theseus` compiles to WebAssembly (`crates/got-wasm`) and ships a static browser frontend in [`web/`](web/README.md) published automatically to GitHub Pages (`.github/workflows/pages.yml`). It fetches public repositories directly into memory via Git Wire Protocol v2 (`ls-refs` + `fetch`) and runs `got-core` on top of a pure-Rust `gitoxide` (`gix-pack` + `gix-blame`) backend inside a Web Worker.
+
+To build and run the web app locally:
+
+```shell
+just wasm-build
+python3 -m http.server 8000 --directory web
+# Open http://localhost:8000
+```
+
+See [`web/README.md`](web/README.md) for CORS proxy configuration and repository-size limits.
+
 ## Usage
 
 ### Step 1 — Analyze a repository
@@ -226,11 +242,10 @@ The Rust port is being delivered incrementally. Tracked work:
 - [ ] Investigate cohort-bucket distribution differences vs Python (libgit2 vs `git blame` rename detection — totals already match exactly)
 
 **Part 2 — `got-wasm` web target**
-- [ ] New `crates/got-wasm` crate exposing `analyze` to JS via `wasm-bindgen`
-- [ ] `GitBackend` trait abstraction in `got-core` so WASM can plug in an `isomorphic-git`-backed implementation instead of `git2`
-- [ ] Browser glue: clone via `isomorphic-git` (CORS proxy, see decision log) into an in-memory FS, then drive `got-wasm`
-- [ ] Run blame on a Web Worker so the UI stays responsive
-- [ ] Optional: GitHub GraphQL `blame` API as an alternate backend (no proxy, rate-limited)
+- [x] New `crates/got-wasm` crate exposing `analyzePack` to JS via `wasm-bindgen`
+- [x] `GitBackend` trait abstraction in `got-core` so WASM plugs in a pure-Rust `gitoxide` (`gix-pack` + `gix-blame`) in-memory packfile backend instead of `git2`
+- [x] Static `web/` frontend (GitHub Pages-ready): fetches public repos via Git Wire Protocol v2 (`ls-refs` + `fetch` with partial-clone blob cap) and renders interactive charts
+- [x] Run packfile download and blame on a dedicated Web Worker so the UI stays responsive
 
 **Part 3 — Rust ports of plot CLIs**
 - [x] `git-of-theseus-line-plot`, `git-of-theseus-stack-plot`, `git-of-theseus-survival-plot` binaries built on [`plotters`](https://crates.io/crates/plotters), with PNG + SVG output and exp-fit parity to scipy's Nelder-Mead (verified to 6 decimals on a real `survival.json`)

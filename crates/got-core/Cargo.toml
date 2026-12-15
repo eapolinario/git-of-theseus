@@ -7,16 +7,26 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["git2-backend"]
+git2-backend = [
+    "dep:git2",
+    "dep:indicatif",
+    "dep:libgit2-sys",
+    "dep:rayon",
+]
+
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-git2.workspace = true
+git2 = { workspace = true, optional = true }
 globset.workspace = true
-indicatif.workspace = true
-libgit2-sys.workspace = true
-rayon.workspace = true
+indicatif = { workspace = true, optional = true }
+libgit2-sys = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+web-time.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

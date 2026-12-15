@@ -21,3 +21,7 @@ version_group = "git-of-theseus"
 [[package]]
 name = "got-plot"
 version_group = "git-of-theseus"
+
+[[package]]
+name = "got-wasm"
+version_group = "git-of-theseus"

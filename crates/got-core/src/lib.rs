@@ -3,25 +3,30 @@
 //!
 //! High-level entry points:
 //! - [`analyze::analyze`] runs the full analysis and writes JSON output
-//!   files compatible with the Python `git-of-theseus-stack-plot`,
-//!   `git-of-theseus-line-plot`, and `git-of-theseus-survival-plot` CLIs.
+//!   files compatible with the `git-of-theseus-stack-plot`,
+//!   `git-of-theseus-line-plot`, and `git-of-theseus-survival-plot` CLIs
+//!   (requires the default `git2-backend` feature).
 //! - [`analyze::analyze_in_memory`] returns the analysis result without
-//!   writing any files (useful for tests and library embedding).
-//!
-//! The Python and Rust implementations live side-by-side in this
-//! repository during the migration. Behavioural differences and deferred
-//! features are documented at the top of `analyze.rs`.
+//!   writing any files (requires `git2-backend`).
+//! - [`analyze::analyze_with_backend`] runs the analysis over any
+//!   [`backend::GitBackend`] implementation (works on `wasm32-unknown-unknown`
+//!   with `default-features = false`).
 
 pub mod analyze;
+pub mod backend;
 pub mod cohort;
 pub mod filetypes;
 pub mod languages;
+#[cfg(feature = "git2-backend")]
 pub mod libgit2_opts;
 pub mod output;
 pub mod path_filter;
 
+#[cfg(feature = "git2-backend")]
+pub use analyze::{analyze, analyze_in_memory, analyze_many};
 pub use analyze::{
-    analyze, analyze_in_memory, analyze_many, merge_results, write_outputs, AnalyzeOptions,
-    AnalyzeResult, SurvivalSeries, TimingStats, DEFAULT_INTERVAL_SECS,
+    analyze_with_backend, analyze_with_backend_and_warning, merge_results, write_outputs,
+    AnalyzeOptions, AnalyzeResult, SurvivalSeries, TimingStats, DEFAULT_INTERVAL_SECS,
 };
+#[cfg(feature = "git2-backend")]
 pub use libgit2_opts::set_strict_hash_verification;
