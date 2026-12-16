@@ -109,7 +109,7 @@ The compiled binaries are placed in `target/release/`.
 git-of-theseus-analyze /path/to/repo --outdir got
 ```
 
-By default, `git-of-theseus-analyze` walks the `master` branch, samples one commit per week (`--interval 604800`), blames known source-code file types across 16 worker threads (`--procs 16`), and writes seven JSON files to `--outdir`:
+By default, `git-of-theseus-analyze` walks the `master` branch, samples one commit per week (`--interval 604800`), blames known source-code file types in parallel across available CPU threads, and writes seven JSON files to `--outdir`:
 
 | File | Contents |
 |------|----------|
@@ -129,7 +129,7 @@ Useful flags (run `git-of-theseus-analyze --help` for the full list):
 - `--only <GLOB>` / `--ignore <GLOB>`: include or exclude matching paths; both flags can be repeated.
 - `--all-filetypes`: include non-code text files instead of filtering to known source file types.
 - `--ignore-whitespace`: ignore whitespace-only changes during `git blame`.
-- `--procs <N>`: worker thread count for parallel blame (default `16`).
+- `--procs <N>`: worker thread count for parallel blame (defaults to `std::thread::available_parallelism()`, falling back to `1`).
 - `--quiet`: hide the progress bar.
 
 #### Deduplicating Authors
@@ -149,11 +149,11 @@ Two opt-in flags help on repositories with deep histories:
 
 ### 2. Plot the Results
 
-All three plot commands write PNG by default and switch to SVG automatically when `--outfile` ends in `.svg`. Use `--max-n <N>` (default `20`) to cap the number of individual series before rolling the remainder into `other`.
+All three plot commands write PNG by default and switch to SVG automatically when `--outfile` ends in `.svg`.
 
 #### Stack Plots
 
-Stack plots work well for `cohorts.json`, `authors.json`, `languages.json`, `exts.json`, `dirs.json`, and `domains.json`. Pass `--normalize` to plot percentages instead of raw line counts:
+Stack plots work well for `cohorts.json`, `authors.json`, `languages.json`, `exts.json`, `dirs.json`, and `domains.json`. Pass `--normalize` to plot percentages instead of raw line counts, and `--max-n <N>` (default `20`) to cap the number of bands before summing the rest into `other`:
 
 ```shell
 git-of-theseus-stack-plot got/cohorts.json --outfile cohorts.png
@@ -167,7 +167,7 @@ Running `git-of-theseus-stack-plot` on `languages.json` from [`open-telemetry/op
 
 #### Line Plots
 
-Line plots track individual series without stacking them. With `--normalize`, each line shows a contributor's or directory's percentage share of the codebase:
+Line plots track individual series without stacking them. `--max-n <N>` (default `20`) keeps only the top *N* series and drops the rest rather than grouping them into `other` (`git-of-theseus-survival-plot` does not accept `--max-n`). With `--normalize`, each kept line shows its percentage share of the full untrimmed total:
 
 ```shell
 git-of-theseus-line-plot got/authors.json --normalize --outfile authors-normalized.png
@@ -232,9 +232,9 @@ See [`examples/events.yaml`](examples/events.yaml) for a working manifest (and [
 
 - `date`: ISO date (`"YYYY-MM-DD"`) or timestamp, quoted as a string
 - `provider`: group name used to assign a consistent line color
-- `model`: model or milestone identifier
 - `event`: one of `announced`, `available`, `pilot`, `default`, or `retired` (controls the dash pattern)
-- `scope`, `label`, and `source`: text shown in the key below the chart (and in hover tooltips when rendered to `.svg`), plus an optional `notes` string
+- `label` and `scope`: shown alongside `date`, `provider`, and `event` in the key below the chart (both PNG and SVG)
+- `model`, `source`, and optional `notes`: shown in hover tooltips when rendered to `.svg` (`model` and `source` are still required in the manifest when rendering PNG, though static PNG output only displays the chart key)
 
 Events outside the repository's date range are ignored without stretching the axis. Markers record external calendar dates only and do not imply that a repository used a given tool or model. Because survival plots measure elapsed code age rather than calendar dates, `git-of-theseus-survival-plot` rejects `--events`.
 
